@@ -28,3 +28,11 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Hidden truths live only in `src/lib/truths.server.ts` and reach the browser only through `revealTruth` in `src/lib/reveal.functions.ts`, one question per call. Never import that module from a component or route, and never put truth text in `src/lib/cases.ts` or in Local Storage (only the reveal flag is stored). Why: the reveal must not be readable from the page source or bundles.
+- Public case content is `src/lib/cases.ts`; add a case there and its truths under the same slug and question ids in `truths.server.ts`. `src/test/progress.test.ts` fails when a question has no truth or truth text leaks into public data.
+- User entries go through `src/lib/progress/` (zod-validated, versioned Local Storage) and the `useCaseProgress` hook; components never touch `localStorage` directly. Why: one place handles corrupt data and failed saves.
+- Fonts are self-hosted from `public/fonts` via `@font-face` in `src/styles.css`; no external font or tracking requests. Why: privacy statement on `/datenschutz` promises it.
+- No database, sign-in, AI or digital card drawing: the app is stateless on the server by design.
