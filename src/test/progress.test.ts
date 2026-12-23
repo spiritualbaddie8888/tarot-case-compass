@@ -1,8 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CASES } from "@/lib/cases";
-import { STORAGE_BACKUP_KEY, STORAGE_KEY, parseStoredProgress } from "@/lib/progress/schema";
-import { getSnapshot, resetStoreForTests, updateCaseProgress } from "@/lib/progress/store";
+import { CASES, levelLabel } from "@/lib/cases";
+import { resolveStage, STEP } from "@/lib/game";
+import {
+  EMPTY_CASE_PROGRESS,
+  STORAGE_BACKUP_KEY,
+  STORAGE_KEY,
+  getLevelStatus,
+  parseStoredProgress,
+  revealQuestion,
+} from "@/lib/progress/schema";
+import {
+  clearAllProgress,
+  getSnapshot,
+  resetStoreForTests,
+  setCurrentLevel,
+  updateCaseProgress,
+} from "@/lib/progress/store";
 import { ALL_CARDS } from "@/lib/tarot-cards";
 import { getHiddenTruth } from "@/lib/truths.server";
 
@@ -21,6 +35,31 @@ describe("case content", () => {
     expect(new Set(CASES.map((c) => c.slug)).size).toBe(10);
   });
 
+  it("makes levels 1–3 easy, 4–7 medium and 8–10 hard", () => {
+    expect(CASES.map((c) => c.difficulty)).toEqual([
+      "Easy",
+      "Easy",
+      "Easy",
+      "Medium",
+      "Medium",
+      "Medium",
+      "Medium",
+      "Hard",
+      "Hard",
+      "Hard",
+    ]);
+  });
+
+  it("labels progress as LEVEL 03 / 10", () => {
+    expect(levelLabel(3).toUpperCase()).toBe("LEVEL 03 / 10");
+  });
+
+  it("tells the player that Tarot cannot diagnose in the medical level", () => {
+    expect(getHiddenTruth("michelle", "q1")?.notice).toContain(
+      "Tarot cannot diagnose illnesses or predict medical outcomes",
+    );
+  });
+
   it("has a prepared truth for every original question", () => {
     for (const tarotCase of CASES) {
       for (const question of tarotCase.questions) {
@@ -34,7 +73,7 @@ describe("case content", () => {
     for (const tarotCase of CASES) {
       for (const question of tarotCase.questions) {
         const truth = getHiddenTruth(tarotCase.slug, question.id);
-        for (const text of [...(truth?.story ?? []), ...(truth?.details ?? [])]) {
+        for (const text of [...(truth?.story ?? []), ...(truth?.notice ? [truth.notice] : [])]) {
           expect(publicData).not.toContain(text);
         }
       }
@@ -43,9 +82,59 @@ describe("case content", () => {
 
   it("returns nothing for unknown cases or questions", () => {
     expect(getHiddenTruth("anna", "q9")).toBeUndefined();
-    expect(getHiddenTruth("niemand", "q1")).toBeUndefined();
+    expect(getHiddenTruth("nobody", "q1")).toBeUndefined();
     expect(getHiddenTruth("__proto__", "q1")).toBeUndefined();
     expect(getHiddenTruth("constructor", "name")).toBeUndefined();
+  });
+});
+
+describe("game flow", () => {
+  const anna = CASES[0]!;
+  const emily = CASES[8]!;
+
+  it("starts a level on the situation", () => {
+    expect(resolveStage({}, anna, EMPTY_CASE_PROGRESS).step).toBe(STEP.situation);
+  });
+
+  it("never shows the truth face before the question was revealed", () => {
+    expect(resolveStage({ step: 5 }, anna, EMPTY_CASE_PROGRESS).step).toBe(STEP.interpretation);
+    const revealed = revealQuestion(EMPTY_CASE_PROGRESS, "q1");
+    expect(resolveStage({ step: 5 }, anna, revealed).step).toBe(STEP.truth);
+  });
+
+  it("reveals each prepared question separately", () => {
+    const revealed = revealQuestion(EMPTY_CASE_PROGRESS, "q1");
+    expect(resolveStage({ step: 5, q: "q2" }, emily, revealed).step).toBe(STEP.interpretation);
+  });
+
+  it("gives the player's own questions no truth face", () => {
+    const progress = {
+      ...revealQuestion(EMPTY_CASE_PROGRESS, "q1"),
+      extras: [
+        {
+          id: "own-1",
+          text: "Does he think about her?",
+          reading: { cards: [], interpretation: "" },
+        },
+      ],
+    };
+    const stage = resolveStage({ step: 5, q: "own-1" }, anna, progress);
+    expect(stage.question.kind).toBe("own");
+    expect(stage.step).toBe(STEP.interpretation);
+  });
+
+  it("falls back to the first prepared question for an unknown question", () => {
+    expect(resolveStage({ q: "gone" }, anna, EMPTY_CASE_PROGRESS).question.id).toBe("q1");
+  });
+
+  it("completes a level when its truth is revealed", () => {
+    expect(getLevelStatus(undefined)).toBe("new");
+    const started = {
+      ...EMPTY_CASE_PROGRESS,
+      readings: { q1: { cards: [], interpretation: "A first thought" } },
+    };
+    expect(getLevelStatus(started)).toBe("started");
+    expect(getLevelStatus(revealQuestion(started, "q1"))).toBe("completed");
   });
 });
 
@@ -130,6 +219,20 @@ describe("stored progress", () => {
     const snapshot = getSnapshot();
     expect(snapshot.saveState).toBe("error");
     expect(snapshot.data.cases["anna"]?.readings["q1"]?.interpretation).toBe("Nicht verlieren");
+  });
+
+  it("remembers the current level across a reload", () => {
+    setCurrentLevel("daniel");
+    resetStoreForTests();
+    expect(getSnapshot().data.current).toBe("daniel");
+  });
+
+  it("removes everything when all progress is reset", () => {
+    setCurrentLevel("daniel");
+    updateCaseProgress("anna", (current) => revealQuestion(current, "q1"));
+    clearAllProgress();
+    resetStoreForTests();
+    expect(getSnapshot().data).toEqual({ version: 1, cases: {} });
   });
 
   it("backs up damaged data and tells the user", () => {

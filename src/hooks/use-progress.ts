@@ -5,6 +5,7 @@ import {
   type CaseProgress,
   type ExtraQuestion,
   type Reading,
+  revealQuestion,
 } from "@/lib/progress/schema";
 import {
   getServerSnapshot,
@@ -24,7 +25,8 @@ export interface CaseProgressApi {
   ready: boolean;
   progress: CaseProgress;
   setReading: (questionId: string, reading: Reading) => void;
-  addExtra: (text: string) => void;
+  /** Returns the id of the new question. */
+  addExtra: (text: string) => string;
   updateExtra: (extraId: string, patch: Partial<Omit<ExtraQuestion, "id">>) => void;
   removeExtra: (extraId: string) => void;
   markRevealed: (questionId: string) => void;
@@ -46,14 +48,14 @@ export function useCaseProgress(slug: string): CaseProgressApi {
   );
 
   const addExtra = useCallback(
-    (text: string) =>
+    (text: string) => {
+      const id = newId();
       updateCaseProgress(slug, (current) => ({
         ...current,
-        extras: [
-          ...current.extras,
-          { id: newId(), text, reading: { cards: [], interpretation: "" } },
-        ],
-      })),
+        extras: [...current.extras, { id, text, reading: { cards: [], interpretation: "" } }],
+      }));
+      return id;
+    },
     [slug],
   );
 
@@ -79,11 +81,7 @@ export function useCaseProgress(slug: string): CaseProgressApi {
 
   const markRevealed = useCallback(
     (questionId: string) =>
-      updateCaseProgress(slug, (current) =>
-        current.revealed[questionId]
-          ? current
-          : { ...current, revealed: { ...current.revealed, [questionId]: true } },
-      ),
+      updateCaseProgress(slug, (current) => revealQuestion(current, questionId)),
     [slug],
   );
 

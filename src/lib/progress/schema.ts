@@ -38,6 +38,8 @@ const caseProgressSchema = z.object({
 const rootSchema = z.object({
   version: z.literal(STORAGE_VERSION),
   cases: z.record(z.string(), z.unknown()),
+  /** Slug of the level the player opened last. */
+  current: z.string().max(64).optional(),
 });
 
 export type CardEntry = z.infer<typeof cardEntrySchema>;
@@ -48,6 +50,8 @@ export type CaseProgress = z.infer<typeof caseProgressSchema>;
 export interface ProgressData {
   version: typeof STORAGE_VERSION;
   cases: Record<string, CaseProgress>;
+  /** Slug of the level the player opened last. */
+  current?: string;
 }
 
 export const EMPTY_READING: Reading = Object.freeze({ cards: [], interpretation: "" });
@@ -97,6 +101,7 @@ export function parseStoredProgress(raw: string | null): ParseResult {
   }
 
   const data = emptyProgress();
+  if (root.data.current !== undefined) data.current = root.data.current;
   let corrupted = false;
   for (const [slug, value] of Object.entries(root.data.cases)) {
     const parsed = caseProgressSchema.safeParse(value);
@@ -120,6 +125,24 @@ export function parseStoredProgress(raw: string | null): ParseResult {
 
 export function serializeProgress(data: ProgressData): string {
   return JSON.stringify(data);
+}
+
+/** Marks a prepared question as revealed. Revealing completes the level. */
+export function revealQuestion(progress: CaseProgress, questionId: string): CaseProgress {
+  if (progress.revealed[questionId] && progress.completed) return progress;
+  return {
+    ...progress,
+    revealed: { ...progress.revealed, [questionId]: true },
+    completed: true,
+  };
+}
+
+export type LevelStatus = "new" | "started" | "completed";
+
+export function getLevelStatus(progress: CaseProgress | undefined): LevelStatus {
+  if (!progress) return "new";
+  if (progress.completed) return "completed";
+  return hasCaseContent(progress) ? "started" : "new";
 }
 
 /** Whether the user has entered anything for this case. */

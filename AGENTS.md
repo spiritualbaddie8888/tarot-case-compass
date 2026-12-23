@@ -32,7 +32,9 @@ use the editor.
 ## Project rules
 
 - Hidden truths live only in `src/lib/truths.server.ts` and reach the browser only through `revealTruth` in `src/lib/reveal.functions.ts`, one question per call. Never import that module from a component or route, and never put truth text in `src/lib/cases.ts` or in Local Storage (only the reveal flag is stored). Why: the reveal must not be readable from the page source or bundles.
-- Public case content is `src/lib/cases.ts`; add a case there and its truths under the same slug and question ids in `truths.server.ts`. `src/test/progress.test.ts` fails when a question has no truth or truth text leaks into public data.
-- User entries go through `src/lib/progress/` (zod-validated, versioned Local Storage) and the `useCaseProgress` hook; components never touch `localStorage` directly. Why: one place handles corrupt data and failed saves.
-- Fonts are self-hosted from `public/fonts` via `@font-face` in `src/styles.css`; no external font or tracking requests. Why: privacy statement on `/datenschutz` promises it.
+- Public level content is `src/lib/cases.ts`; add a level there and its truths under the same slug and question ids in `truths.server.ts`. `src/test/progress.test.ts` fails when a question has no truth or truth text leaks into public data.
+- User entries go through `src/lib/progress/` (zod-validated, versioned Local Storage) and the `useCaseProgress` hook; components never touch `localStorage` directly. Stored ids (level slugs, question ids, card ids) must not be renamed. Why: one place handles corrupt data and failed saves, and renaming would drop players' progress.
+- A level is one `FlipCard` (`src/components/game/`) whose face comes from the address (`/play/$slug?step=&q=`), resolved by `resolveStage` in `src/lib/game.ts`. Add or change stages there, not with component state. Why: reload and the browser's back button must keep the player's place, and the truth face must stay unreachable before a reveal.
+- Colours come only from the tokens in `src/styles.css`; the `.inverse` class swaps them to white-on-black for a subtree. Why: the design is strictly monochrome.
+- Fonts are self-hosted from `public/fonts` via `@font-face` in `src/styles.css`; no external font or tracking requests. Why: the privacy statement on `/privacy` promises it.
 - No database, sign-in, AI or digital card drawing: the app is stateless on the server by design.

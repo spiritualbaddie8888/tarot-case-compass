@@ -31,7 +31,7 @@ const SERVER_SNAPSHOT: ProgressSnapshot = Object.freeze({
 });
 
 const CORRUPT_NOTICE =
-  "Einige gespeicherte Einträge waren beschädigt und konnten nicht wiederhergestellt werden. Eine Sicherungskopie der Rohdaten wurde in deinem Browser abgelegt.";
+  "Some of your saved entries were damaged and could not be restored. A backup copy of the raw data was kept in this browser.";
 
 let snapshot: ProgressSnapshot = SERVER_SNAPSHOT;
 let loaded = false;
@@ -107,7 +107,7 @@ export function getServerSnapshot(): ProgressSnapshot {
   return SERVER_SNAPSHOT;
 }
 
-function commit(data: ProgressData) {
+function commit(data: ProgressData, quiet = false) {
   let saved = true;
   try {
     window.localStorage.setItem(STORAGE_KEY, serializeProgress(data));
@@ -120,8 +120,8 @@ function commit(data: ProgressData) {
     ...snapshot,
     ready: true,
     data,
-    saveState: saved ? "saved" : "error",
-    saveCount: saved ? snapshot.saveCount + 1 : snapshot.saveCount,
+    saveState: saved ? (quiet ? snapshot.saveState : "saved") : "error",
+    saveCount: saved && !quiet ? snapshot.saveCount + 1 : snapshot.saveCount,
   };
   emit();
 }
@@ -135,6 +135,13 @@ export function updateCaseProgress(
   const next = update(current);
   if (next === current) return;
   commit({ ...snapshot.data, cases: { ...snapshot.data.cases, [slug]: next } });
+}
+
+/** Remembers the level the player is on, without flashing the save indicator. */
+export function setCurrentLevel(slug: string): void {
+  ensureLoaded();
+  if (snapshot.data.current === slug) return;
+  commit({ ...snapshot.data, current: slug }, true);
 }
 
 export function resetCaseProgress(slug: string): void {
